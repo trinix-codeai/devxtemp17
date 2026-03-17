@@ -1,0 +1,37 @@
+name: ci
+
+on:
+  push:
+    branches: ["main", "develop"]
+  pull_request:
+
+jobs:
+  test-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build shared package
+        run: npm run build --workspace packages/shared
+
+      - name: Build API
+        run: npm run build --workspace apps/api
+
+      - name: Build Web
+        run: npm run build --workspace apps/web
+
+      - name: Test API
+        run: npm run test --workspace apps/api
+
+      - name: Test Web
+        run: npm run test --workspace apps/web

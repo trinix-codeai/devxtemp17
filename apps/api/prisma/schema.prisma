@@ -1,0 +1,348 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum VerificationLevel {
+  BASIC
+  EMAIL
+  PHONE
+  ID
+  SOCIAL
+  PREMIUM
+}
+
+enum ConnectionStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  BLOCKED
+  EXPIRED
+}
+
+enum TripStatus {
+  UPCOMING
+  ONGOING
+  COMPLETED
+  CANCELLED
+}
+
+enum SafetyBuddyStatus {
+  ACTIVE
+  PAUSED
+  EXPIRED
+  ALERT_TRIGGERED
+  RESOLVED
+}
+
+enum DiningStatus {
+  OPEN
+  FULL
+  CANCELLED
+  COMPLETED
+}
+
+enum ParticipantStatus {
+  CONFIRMED
+  CANCELLED
+  NOSHOW
+}
+
+enum BudgetRange {
+  BUDGET
+  MODERATE
+  LUXURY
+  FLEXIBLE
+}
+
+enum FlexibilityLevel {
+  FIXED
+  FLEXIBLE
+  VERY_FLEXIBLE
+}
+
+enum LookingFor {
+  DINING
+  SIGHTSEEING
+  HIKING
+  NIGHTLIFE
+  CULTURE
+  SHOPPING
+  RELAXATION
+  ADVENTURE
+}
+
+enum SubscriptionTier {
+  FREE
+  PLUS
+  PREMIUM
+}
+
+model User {
+  id                  String            @id @default(cuid())
+  email               String            @unique
+  passwordHash        String?
+  firstName           String
+  lastName            String
+  dateOfBirth         DateTime?
+  gender              String?
+  nationality         String?
+  profilePhoto        String?
+  coverPhoto          String?
+  bio                 String?
+  travelStyle         Json?
+  interests           String[]          @default([])
+  languages           String[]          @default([])
+  verificationLevel   VerificationLevel @default(BASIC)
+  safetyScore         Float             @default(100)
+  isActive            Boolean           @default(true)
+  lastActive          DateTime          @default(now())
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  trips               Trip[]
+  sentConnections     Connection[]      @relation("SentConnections")
+  receivedConnections Connection[]      @relation("ReceivedConnections")
+  sentMessages        Message[]         @relation("SentMessages")
+  receivedMessages    Message[]         @relation("ReceivedMessages")
+  safetyBuddies       SafetyBuddy[]     @relation("SafetyBuddyOwner")
+  asSafetyBuddy       SafetyBuddy[]     @relation("SafetyBuddyPartner")
+  hostedDiningEvents  DiningEvent[]     @relation("HostedDiningEvents")
+  diningParticipants  DiningParticipant[]
+  sentReviews         Review[]          @relation("SentReviews")
+  receivedReviews     Review[]          @relation("ReceivedReviews")
+  notifications       Notification[]
+  emergencyContacts   EmergencyContact[]
+  refreshTokens       RefreshToken[]
+  auditLogs           AuditLog[]
+  subscriptions       Subscription[]
+}
+
+model Trip {
+  id                 String           @id @default(cuid())
+  userId             String
+  destination        String
+  destinationDetails Json?
+  startDate          DateTime
+  endDate            DateTime
+  flexibility        FlexibilityLevel
+  budget             BudgetRange
+  travelStyle        String[]
+  lookingFor         LookingFor[]
+  groupSize          Int?
+  public             Boolean          @default(true)
+  status             TripStatus       @default(UPCOMING)
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  safetyBuddies SafetyBuddy[]
+  reviews      Review[]
+
+  @@index([destination])
+  @@index([startDate])
+  @@index([status])
+}
+
+model Connection {
+  id          String           @id @default(cuid())
+  fromUserId  String
+  toUserId    String
+  status      ConnectionStatus @default(PENDING)
+  matchScore  Float
+  matchDetails Json
+  initiatedBy String
+  viewedAt    DateTime?
+  respondedAt DateTime?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  fromUser User      @relation("SentConnections", fields: [fromUserId], references: [id], onDelete: Cascade)
+  toUser   User      @relation("ReceivedConnections", fields: [toUserId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@unique([fromUserId, toUserId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model Message {
+  id           String   @id @default(cuid())
+  senderId     String
+  receiverId   String
+  connectionId String
+  content      String
+  attachments  Json?
+  read         Boolean  @default(false)
+  readAt       DateTime?
+  deliveredAt  DateTime @default(now())
+  createdAt    DateTime @default(now())
+
+  sender     User       @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver   User       @relation("ReceivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
+  connection Connection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([connectionId])
+  @@index([createdAt])
+}
+
+model SafetyBuddy {
+  id               String            @id @default(cuid())
+  userId           String
+  buddyId          String
+  tripId           String?
+  status           SafetyBuddyStatus @default(ACTIVE)
+  lastCheckIn      DateTime?
+  nextCheckInDue   DateTime?
+  checkInFrequency Int               @default(12)
+  missedCheckIns   Int               @default(0)
+  locationSharing  Boolean           @default(false)
+  emergencyContact Boolean           @default(false)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  user  User  @relation("SafetyBuddyOwner", fields: [userId], references: [id], onDelete: Cascade)
+  buddy User  @relation("SafetyBuddyPartner", fields: [buddyId], references: [id], onDelete: Cascade)
+  trip  Trip? @relation(fields: [tripId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, buddyId, tripId])
+}
+
+model DiningEvent {
+  id                  String           @id @default(cuid())
+  hostId               String
+  destination          String
+  restaurant           Json
+  dateTime             DateTime
+  maxParticipants      Int              @default(8)
+  currentParticipants  Int              @default(1)
+  cuisine              String
+  priceRange           String
+  notes                String?
+  status               DiningStatus     @default(OPEN)
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  host         User                @relation("HostedDiningEvents", fields: [hostId], references: [id], onDelete: Cascade)
+  participants DiningParticipant[]
+  reviews      Review[]
+
+  @@index([destination])
+  @@index([dateTime])
+  @@index([status])
+}
+
+model DiningParticipant {
+  id                  String            @id @default(cuid())
+  diningEventId       String
+  userId              String
+  status              ParticipantStatus @default(CONFIRMED)
+  dietaryRestrictions String?
+  joinedAt            DateTime          @default(now())
+
+  diningEvent DiningEvent @relation(fields: [diningEventId], references: [id], onDelete: Cascade)
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([diningEventId, userId])
+}
+
+model Review {
+  id            String   @id @default(cuid())
+  fromUserId    String
+  toUserId      String
+  tripId        String?
+  diningEventId String?
+  rating        Int
+  content       String
+  tags          String[] @default([])
+  photos        Json?
+  verified      Boolean  @default(false)
+  helpful       Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  fromUser    User         @relation("SentReviews", fields: [fromUserId], references: [id], onDelete: Cascade)
+  toUser      User         @relation("ReceivedReviews", fields: [toUserId], references: [id], onDelete: Cascade)
+  trip        Trip?        @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  diningEvent DiningEvent? @relation(fields: [diningEventId], references: [id], onDelete: SetNull)
+
+  @@index([toUserId])
+  @@index([rating])
+  @@index([createdAt])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  body      String
+  read      Boolean  @default(false)
+  type      String
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read])
+}
+
+model EmergencyContact {
+  id           String   @id @default(cuid())
+  userId       String
+  name         String
+  phone        String
+  email        String?
+  relationship String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model Subscription {
+  id               String           @id @default(cuid())
+  userId           String
+  tier             SubscriptionTier @default(FREE)
+  stripeCustomerId String?
+  stripeSubId      String?
+  status           String
+  currentPeriodEnd DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, tier])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([action, createdAt])
+}
